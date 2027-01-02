@@ -1,0 +1,27 @@
+# OS / Windows
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
+
+# Logs & temporary files
+*.log
+*.tmp
+*.tmp_*
+*.bak
+*.swp
+*~
+
+# Scratch / local tooling
+scratch/
+node_modules/
+.vscode/
+.idea/
+installer/StudioComposer.ico
+installer/installer-manifest.json
+
+
+installer/bin/
+installer/obj/
+tests/bin/
+tests/obj/

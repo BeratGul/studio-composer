@@ -1,0 +1,197 @@
+"use strict";
+const { test } = require("node:test");
+const fs = require("node:fs");
+const path = require("node:path");
+const os = require("node:os");
+const assert = require("node:assert/strict");
+const { fixture } = require("./panelHarness");
+const updates = require("../client/updateChecker");
+
+function setup(t, confirm = async () => true, override = {}) {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-render-test-"));
+    t.after(() => fs.rmSync(dir, { recursive:true, force:true }));
+    const messages = [];
+    const { panel, context } = fixture({
+        require, process: { env:{ LOCALAPPDATA:dir }, pid:process.pid },
+        addEventListener() {}, removeEventListener() {}
+    }, {
+        dialogs: { openConfirmModal:confirm },
+        playback: { stopAudioPreview() {}, ...override },
+        environment: { evalHostScript: async () => dir },
+        ui: { showToast: m => messages.push(m) }
+    });
+    Object.assign(context.document, { addEventListener() {}, removeEventListener() {}, body:{ appendChild() {} } });
+    const source = path.join(dir, "my.wav");
+    fs.writeFileSync(source, "source");
+    const asset = { type:"audio", path:source, normPath:source.toLowerCase(), name:"my.wav", rootPath:dir };
+    const state = panel.model.state;
+    state.categories[0].folders.push({ path:dir });
+    Object.assign(state, {selectedAsset:asset, audioPitch:12, audioReverse:true, addFromMarker:false, applyVolumeOnAdd:false});
+    function warm() {
+        panel.waveforms.decodedBufferCache.set(asset.normPath, {
+            length:4, duration:4/48000, sampleRate:48000, numberOfChannels:1,
+            getChannelData: () => Float32Array.of(0.2,-1,0.4,1)
+        });
+    }
+    return { panel, state, asset, warm, messages };
+}
+
+test("clean only removes recorded renders across all three storage locations", async t => {
+    const { panel, state, asset, warm } = setup(t);
+    const renders = [], unrelated = [];
+    warm();
+    for (const mode of ["local_cache", "media_folder", "project_folder"]) {
+        state.renderedAudioLocation = mode;
+        const result = await panel.audioRender.renderModifiedAudioToWavFile(asset, 12, true);
+        renders.push(result.path);
+        const file = path.join(path.dirname(result.path), "private (Pitch +3)_12345678.wav");
+        fs.writeFileSync(file, "user audio");
+        unrelated.push(file);
+    }
+    assert.equal(new Set(renders).size, 3);
+    await panel.storage.cleanRenderedAudioFiles();
+    assert.ok(renders.every(f => !fs.existsSync(f)));
+    assert.ok(unrelated.every(f => fs.existsSync(f)), "untracked audio was removed");
+    assert.equal(fs.readFileSync(asset.path, "utf8"), "source");
+});
+
+test("a WAV replaced during confirmation survives cleanup", async t => {
+    let output;
+    const { panel, asset, warm } = setup(t, async () => {
+        fs.unlinkSync(output);
+        fs.writeFileSync(output, "replacement");
+        return true;
+    });
+    warm();
+    output = panel.audioRender.renderModifiedAudioToWavFileSync(asset, 12, true).path;
+    await panel.storage.cleanRenderedAudioFiles();
+    assert.equal(fs.readFileSync(output, "utf8"), "replacement");
+});
+
+test("a matching filename alone does not authorize overwriting a WAV", t => {
+    const { panel, asset, warm } = setup(t);
+    const dir = panel.environment.RENDERED_AUDIO_DIR;
+    fs.mkdirSync(dir, {recursive:true});
+    const collision = path.join(dir, panel.audioRender.getRenderedWavFileName(asset,12,true));
+    fs.writeFileSync(collision, "other");
+    warm();
+    const result = panel.audioRender.renderModifiedAudioToWavFileSync(asset,12,true);
+    assert.equal(fs.readFileSync(collision, "utf8"), "other");
+    assert.notEqual(result.path, collision);
+});
+
+function drag(panel, assets) {
+    const data = new Map();
+    let cancelled = false;
+    panel.drag.startGridDrag({
+        clientX:10, clientY:10, preventDefault() { cancelled = true; },
+        dataTransfer:{setData:(k,v) => data.set(k,v), setDragImage() {}}
+    }, assets);
+    return { cancelled, native:data.get("com.adobe.cep.dnd.file.0"), text:data.get("text/plain") };
+}
+
+for (const [pitch, reverse] of [[12,false], [0,true], [12,true]]) {
+    test("cold modified drag cancels before setting any file path, then succeeds " + [pitch,reverse], t => {
+        const { panel, state, asset, warm, messages } = setup(t);
+        Object.assign(state, {audioPitch:pitch,audioReverse:reverse});
+        const cold = drag(panel, [asset]);
+        assert.deepEqual(cold, {cancelled:true,native:undefined,text:undefined});
+        assert.equal(panel.drag.hasOutboundDrag(), false);
+        assert.ok(messages.length);
+        warm();
+        const stalePath = path.join(path.dirname(asset.path), "stale.wav");
+        state.cachedModifiedAudioPath = stalePath;
+        fs.writeFileSync(stalePath, "old render");
+        const ready = drag(panel,[asset]);
+        assert.notEqual(ready.native, stalePath);
+        assert.equal(ready.cancelled, false);
+        assert.notEqual(ready.native,asset.path);
+        assert.equal(ready.native,ready.text);
+        const wav = fs.readFileSync(ready.native);
+        assert.equal(wav.readUInt32LE(40),pitch ? 4 : 8);
+        if (reverse) assert.equal(wav.readInt16LE(44),32767);
+    });
+}
+
+test("unmodified audio can still be dragged without a decoded buffer", t => {
+    const { panel, state, asset } = setup(t);
+    Object.assign(state,{audioPitch:0,audioReverse:false});
+    assert.equal(drag(panel,[asset]).native,asset.path);
+});
+
+function manifestUpdate(version, builtAt, localDate, commit="222222222222") {
+    return updates.checkForUpdates({
+        localInfo:{version:"2.0.0",commit:"111111111111",builtAt:localDate},
+        manifestUrl:"mock",
+        fetchJson: async url => url === "mock" ? {ok:true,data:{version,builtAt,commit}} : {ok:false}
+    }).then(result => result.hasUpdate);
+}
+
+test("release manifest never offers a downgrade even with a newer build timestamp", async () => {
+    assert.equal(await manifestUpdate("1.0.0","",""),false);
+    assert.equal(await manifestUpdate("1.9.9","2027-01-01","2026-01-01"),false);
+    assert.equal(await manifestUpdate("2.1.0","",""),true);
+});
+
+test("same-version release manifest builds require a different commit and verifiably newer timestamp", async () => {
+    assert.equal(await manifestUpdate("2.0.0","",""),false);
+    assert.equal(await manifestUpdate("2.0.0","invalid","2026-01-01"),false);
+    assert.equal(await manifestUpdate("2.0.0","2026-02-01","2026-01-01"),true);
+    assert.equal(await manifestUpdate("2.0.0","2026-02-01","2026-01-01","1111111"),false);
+    assert.equal(await manifestUpdate("2.0.0","2026-01-01T11:00:00+03:00","2026-01-01T09:00:00Z"),false);
+});
+
+test("a mixed drag cannot publish a partial selection and can retry after the decoder finishes", async t => {
+    let decoded;
+    const finished = new Promise(resolve => { decoded = resolve; });
+    const { panel, asset } = setup(t, undefined, { getAudioContext: () => ({
+        async decodeAudioData() {
+            decoded();
+            return { length:4, sampleRate:48000, numberOfChannels:1, getChannelData:() => Float32Array.of(0,1,0,-1) };
+        }
+    }) });
+    const other = { type:"video", path:asset.path + ".mp4", normPath:asset.normPath + ".mp4" };
+    fs.writeFileSync(other.path, "other");
+    const result = drag(panel, [other,asset]);
+    assert.deepEqual(result, {cancelled:true,native:undefined,text:undefined});
+    await finished;
+    await new Promise(resolve => setImmediate(resolve));
+    const paths = drag(panel, [other,asset]).text.split("\n");
+    assert.equal(paths[0], other.path);
+    assert.notEqual(paths[1], asset.path);
+    assert.equal(fs.readFileSync(paths[1], "ascii").slice(0,4), "RIFF");
+});
+
+test("a blocked output folder cancels drag without falling back to unmodified audio", t => {
+    const { panel, asset, warm } = setup(t);
+    const dir = panel.environment.RENDERED_AUDIO_DIR;
+    fs.mkdirSync(path.dirname(dir), {recursive:true});
+    fs.writeFileSync(dir, "blocked");
+    warm();
+    assert.deepEqual(drag(panel, [asset]), {cancelled:true,native:undefined,text:undefined});
+    assert.equal(fs.readFileSync(dir, "utf8"), "blocked");
+});
+
+test("a changed render remains untouched after the user confirms cleanup", async t => {
+    const { panel, asset, warm } = setup(t);
+    warm();
+    const output = panel.audioRender.renderModifiedAudioToWavFileSync(asset,12,true).path;
+    fs.appendFileSync(output, "user edits");
+    await panel.storage.cleanRenderedAudioFiles();
+    assert.ok(fs.readFileSync(output,"utf8").endsWith("user edits"));
+});
+
+test("a packaged manager supersedes the cached legacy EXE outside the runtime", t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-manager-"));
+    t.after(() => fs.rmSync(dir, { recursive:true, force:true }));
+    const data = path.join(dir, "data");
+    const helpers = path.join(dir, "support_files");
+    const name = "StudioComposerInstaller.exe";
+    fs.mkdirSync(data);
+    fs.mkdirSync(helpers);
+    fs.writeFileSync(path.join(data, name), "legacy");
+    fs.writeFileSync(path.join(helpers, name), "current");
+    assert.equal(updates.findLocalInstallerExe(dir, data), path.join(data, name));
+    assert.deepEqual(fs.readdirSync(data), [name]);
+    assert.equal(fs.readFileSync(path.join(data, name), "utf8"), "current");
+});

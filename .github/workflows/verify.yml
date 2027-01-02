@@ -1,0 +1,33 @@
+name: Windows panel checks
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: '24'
+      - name: Build from source, test both panel hosts and verify the ZIP
+        shell: powershell
+        run: |
+          .\installer\package.ps1 -Portable -Node node.exe -OutputDirectory "$env:RUNNER_TEMP\sc-artifacts"
+      - name: Keep the verified artifacts for review
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: studio-composer-${{ github.sha }}
+          path: ${{ runner.temp }}/sc-artifacts/
+          if-no-files-found: error
+          retention-days: 14

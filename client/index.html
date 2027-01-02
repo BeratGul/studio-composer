@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Studio Composer</title>
+    <link rel="stylesheet" href="./styles.css" />
+</head>
+<body class="theme-darkest">
+    <div id="app" class="browser-app">
+        <div class="loading-overlay" id="appLoadingOverlay">
+            <div>Loading...</div>
+        </div>
+        <!-- Top Buttons Bar (Shown in Browse / Edit mode) -->
+        <header class="buttons-bar" id="mainHeaderBar">
+            <div class="buttons-bar__primary">
+                <div class="buttons-bar-tab buttons-bar-tab_active" id="tabBrowseWrap">
+                    <button class="buttons-bar-tab__title-btn" id="tabBrowse">Browse</button>
+                </div>
+                <div class="buttons-bar-tab" id="tabEditWrap">
+                    <button class="buttons-bar-tab__title-btn" id="tabEdit">Edit</button>
+                    <button class="buttons-bar-menu-button buttons-bar-tab__menu-btn" id="btnTopMenu">
+                        <span class="icon" id="iconTopBurger"></span>
+                    </button>
+                </div>
+            </div>
+            <div class="buttons-bar__secondary">
+                <span class="buttons-bar__asset-count" id="headerAssetCount"></span>
+                <button class="buttons-bar__user-menu" id="btnSettingsTop">
+                    <span class="icon" id="iconSettingsTop"></span>
+                </button>
+            </div>
+        </header>
+
+        <!-- GitHub Update Notification Bar (hidden unless a newer release or commit is available) -->
+        <div class="update-banner hidden" id="updateBanner" role="status" aria-live="polite">
+            <div class="update-banner__left">
+                <span class="update-banner__dot" aria-hidden="true"></span>
+                <span class="update-banner__text" id="updateBannerText">Update available</span>
+            </div>
+            <div class="update-banner__actions">
+                <button class="update-banner__btn" id="btnApplyUpdate" type="button">Update</button>
+                <button class="update-banner__dismiss" id="btnDismissUpdate" type="button" title="Dismiss" aria-label="Dismiss update notification">&times;</button>
+            </div>
+        </div>
+
+        <!-- Main Split Pane Body (Browse View) -->
+        <div class="browser-app__body" id="viewBrowse">
+            <div class="content-browser">
+                <div class="content-browser__content">
+                    <div class="split-pane">
+                        <!-- Left Tree Pane -->
+                        <div class="split-pane__tree-pane" id="sidebarPane" style="width: 245px;">
+                            <div class="content-browser__tree-panel">
+                                <!-- Search Bar -->
+                                <div class="search-bar" id="searchBarWrap">
+                                    <button class="search-bar__favorites" id="btnFilterFavorites" type="button">
+                                        <span class="icon" id="iconStarFilter"></span>
+                                    </button>
+                                    <div class="active-labels hidden" id="activeLabelFilters"></div>
+                                    <div class="search-bar__search">
+                                        <button class="search-bar__filter-button" id="btnSearchFilterDropdown" type="button">
+                                            <span class="icon search-bar__magnifying-icon" id="iconSearchInput"></span>
+                                            <span class="icon search-bar__dropdown-arrow" id="iconSearchDropdownArrow"></span>
+                                        </button>
+                                        <input type="text" id="searchInput" class="text-input search-bar__search-input" placeholder="" autocomplete="off" />
+                                        <button class="search-bar__clear-button hidden" id="btnClearSearch" type="button">
+                                            <span class="icon" id="iconClearSearch"></span>
+                                        </button>
+                                    </div>
+                                </div>
+
+                                <!-- Category & Folder Tree View -->
+                                <div class="tree-view" id="folderTree">
+                                    <!-- Populated dynamically by app.js -->
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Vertical Resizer with Kebab Dots (⋮) -->
+                        <div class="split-pane__resizer" id="paneSplitter">
+                            <span class="icon" id="iconResizerKebab"></span>
+                        </div>
+
+                        <!-- Right Grid Pane + Bottom Waveform Player Dock -->
+                        <div class="split-pane__grid-pane" id="contentPane">
+                            <div class="content-browser__grid-panel">
+                                <!-- Scrollable Grid View -->
+                                <div class="grid-view" id="gridViewContainer">
+                                    <div class="grid-view__scroller" id="gridScroller">
+                                        <div class="asset-grid" id="assetGrid">
+                                            <!-- Populated dynamically by app.js -->
+                                        </div>
+                                    </div>
+
+                                    <!-- Empty State / No Selection Message -->
+                                    <div class="grid-view__message hidden" id="gridEmptyMessage">
+                                        Select an item on the left or type above to search.
+                                    </div>
+
+                                    <!-- Drag & Drop Overlay -->
+                                    <div class="drop-overlay hidden" id="dropOverlay">
+                                        <div class="drop-overlay-box">
+                                            <div class="drop-title">Drop Folders Here</div>
+                                            <div class="drop-subtitle">Add to your selected Category</div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Bottom Selected Item Player / Inspector Dock -->
+                                <div class="bottom-inspector hidden" id="bottomInspector">
+                                    <div class="waveform-player" id="waveformPlayerSection">
+                                        <div class="waveform-player__header">
+                                            <div class="waveform-player__controls waveform-audio-controls">
+                                                <div class="waveform-audio-controls__buttons">
+                                                    <!-- Order: 1. Restart, 2. Play/Stop, 3. Mute -->
+                                                    <button class="player-icon-btn" id="btnPlayerRestart" type="button">
+                                                        <span class="icon" id="iconPlayerRestart"></span>
+                                                    </button>
+                                                    <button class="player-icon-btn" id="btnPlayerPlayStop" type="button">
+                                                        <span class="icon" id="iconPlayerPlayStop"></span>
+                                                    </button>
+                                                    <button class="player-icon-btn" id="btnPlayerMute" type="button">
+                                                        <span class="icon" id="iconPlayerVolume"></span>
+                                                    </button>
+                                                </div>
+                                                <div class="waveform-audio-controls__volume-wrap">
+                                                    <input type="range" id="previewVolumeSlider" class="waveform-audio-controls__volume native-zoom-slider" min="0" max="100" value="100" />
+                                                    <div class="volume-slider-tooltip" id="volumeSliderTooltip" aria-hidden="true">100%</div>
+                                                </div>
+                                            </div>
+                                            <div class="waveform-player__time">
+                                                <span class="waveform-player__current-row">
+                                                    <span class="waveform-player__time-icon" id="playerTimeModeIcon" aria-hidden="true">
+                                                        <svg class="time-icon-svg time-icon-svg--marker" width="6" height="7" viewBox="0 0 6 7" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                            <path d="M0 0H6V3.5L3 7L0 3.5V0Z" fill="currentColor"/>
+                                                        </svg>
+                                                        <svg class="time-icon-svg time-icon-svg--in" width="5" height="9" viewBox="0 0 5 9" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                            <path d="M5 0H0V9H5V7.5H1.5V1.5H5V0Z" fill="currentColor"/>
+                                                        </svg>
+                                                        <svg class="time-icon-svg time-icon-svg--out" width="5" height="9" viewBox="0 0 5 9" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                            <path d="M0 0H5V9H0V7.5H3.5V1.5H0V0Z" fill="currentColor"/>
+                                                        </svg>
+                                                    </span>
+                                                    <span id="playerCurrentTime">00:00:00:00</span>
+                                                </span>
+                                                <span id="playerTotalDuration">00:00:00:00</span>
+                                            </div>
+                                        </div>
+
+                                        <div class="waveform-player__waveform" id="dockWaveformBox">
+                                            <div class="waveform-timeline" id="dockWaveformTimeline">
+                                                <div class="dock-waveform-svg-wrap" id="dockWaveformSvgWrap"></div>
+                                                <div class="waveform-range-dim waveform-range-dim--left hidden" id="dockRangeDimLeft"></div>
+                                                <div class="waveform-range-dim waveform-range-dim--right hidden" id="dockRangeDimRight"></div>
+                                                <div class="waveform-range-grabber hidden" id="dockRangeGrabber">
+                                                    <span class="waveform-range-grabber__clip">
+                                                        <svg class="waveform-range-grabber__dots" width="11" height="2" viewBox="0 0 11 2" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                                            <circle cx="1.5" cy="1" r="0.95" fill="currentColor"/>
+                                                            <circle cx="5.5" cy="1" r="0.95" fill="currentColor"/>
+                                                            <circle cx="9.5" cy="1" r="0.95" fill="currentColor"/>
+                                                        </svg>
+                                                    </span>
+                                                </div>
+                                                <div class="waveform-range-handle waveform-range-handle--in hidden" id="dockInHandle"></div>
+                                                <div class="waveform-range-handle waveform-range-handle--out hidden" id="dockOutHandle"></div>
+                                                <div class="waveform-timeline__marker hidden" id="dockMarker">
+                                                    <div class="waveform-timeline__marker-head" id="dockMarkerHead">
+                                                        <svg width="9" height="9" viewBox="0 0 9 9" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                                            <path d="M1 0H8V4L4.5 8.3L1 4V0Z" fill="#2fb37c"/>
+                                                        </svg>
+                                                    </div>
+                                                    <div class="waveform-timeline__marker-line"></div>
+                                                </div>
+                                                <div class="waveform-timeline__playhead" id="dockPlayhead"></div>
+                                            </div>
+                                        </div>
+
+                                        <!-- Pitch & Reverse Controls Row -->
+                                        <div class="waveform-player__modifications" id="dockAudioMods">
+                                            <div class="waveform-mod-pitch">
+                                                <span class="waveform-mod-label">Pitch:</span>
+                                                <div class="waveform-pitch-slider-wrap">
+                                                    <input type="range" id="pitchSlider" class="waveform-pitch-slider native-zoom-slider" min="-16" max="16" step="1" value="0" />
+                                                    <div class="volume-slider-tooltip" id="pitchSliderTooltip" aria-hidden="true">0</div>
+                                                </div>
+                                                <span class="waveform-pitch-value" id="pitchValueLabel" title="Drag left/right to scrub, double-click to type">0</span>
+                                            </div>
+                                            <label class="settings-checkbox-row waveform-mod-reverse">
+                                                <input type="checkbox" id="chkReverseAudio" />
+                                                <span class="svg-checkbox-icon"></span>
+                                                <span class="settings-checkbox-label">Reverse</span>
+                                            </label>
+                                        </div>
+                                    </div>
+
+                                    <!-- Animated Font Text Input Controls (shown when an Animated Font item is selected) -->
+                                    <div class="animated-font-controls hidden" id="animatedFontControlsSection">
+                                        <form id="animatedFontForm" class="animated-font-controls__form">
+                                            <input type="text" id="animatedFontTextInput" class="text-input animated-font-controls__input" placeholder="Write your text here" autocomplete="off" />
+                                        </form>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Unified Bottom Footer -->
+                <div class="content-browser__footer" id="browserFooter">
+                    <div class="content-browser__tree-footer">
+                        <div class="tree-panel-bottom">
+                            <div class="tree-panel-bottom__slider">
+                                <input type="range" id="gridZoomSlider" class="native-zoom-slider" min="0.35" max="1" step="0.13" value="0.48" />
+                            </div>
+                            <div class="tree-panel-bottom__clipboard" id="pasterFooterControls">
+                                <button class="footer-icon-btn" id="btnCopyFrame" type="button" aria-label="Copy Frame">
+                                    <span class="icon" id="iconCopyFrame"></span>
+                                    <span class="volume-slider-tooltip footer-btn-tooltip" aria-hidden="true">Copy Frame</span>
+                                </button>
+                                <button class="footer-icon-btn" id="btnPasteImage" type="button" aria-label="Paste Image">
+                                    <span class="icon" id="iconPasteImage"></span>
+                                    <span class="volume-slider-tooltip footer-btn-tooltip" aria-hidden="true">Paste Image</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="content-browser__grid-footer hidden" id="gridFooterActions">
+                        <div class="grid-panel-bottom">
+                            <div class="grid-panel-bottom__info" id="dockSelectedName"></div>
+                            <div class="grid-panel-bottom__actions">
+                                <label class="settings-checkbox-row grid-panel-bottom__add-sound hidden" id="dockAddSoundWrap">
+                                    <input type="checkbox" id="chkAddSound" checked />
+                                    <span class="svg-checkbox-icon"></span>
+                                    <span class="settings-checkbox-label">Add sound</span>
+                                </label>
+                                <button class="button grid-panel-bottom-button hidden" id="btnDockUnnest" type="button">Un-nest</button>
+                                <button class="button grid-panel-bottom-button hidden" id="btnDockDuplicate" type="button">Duplicate</button>
+                                <button class="button grid-panel-bottom-button hidden" id="btnDockAdd" type="button">Add</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Edit View -->
+        <div class="edit-placeholder-view hidden" id="viewEdit">
+            <div class="edit-placeholder-view__message" id="editEmptyMessage">No editable item selected in the timeline.</div>
+            <div class="sc-editor hidden" id="editInspector"></div>
+        </div>
+
+        <!-- Preferences View -->
+        <div class="settings-screen prefs-screen hidden" id="viewSettings">
+            <div class="prefs-sidebar" id="prefsSidebar" role="tablist" aria-orientation="vertical" aria-label="Preferences">
+                <button class="prefs-nav-item prefs-nav-item_active" type="button" role="tab" id="prefsTabGeneral" aria-controls="prefsPaneGeneral" aria-selected="true" data-prefs-tab="general">General</button>
+                <button class="prefs-nav-item" type="button" role="tab" id="prefsTabAdding" aria-controls="prefsPaneAdding" aria-selected="false" tabindex="-1" data-prefs-tab="adding">Adding media</button>
+                <button class="prefs-nav-item" type="button" role="tab" id="prefsTabPaster" aria-controls="prefsPanePaster" aria-selected="false" tabindex="-1" data-prefs-tab="paster">Paster</button>
+                <button class="prefs-nav-item" type="button" role="tab" id="prefsTabWatch" aria-controls="prefsPaneWatch" aria-selected="false" tabindex="-1" data-prefs-tab="watch">Watcher</button>
+                <button class="prefs-nav-item" type="button" role="tab" id="prefsTabStorage" aria-controls="prefsPaneStorage" aria-selected="false" tabindex="-1" data-prefs-tab="storage">Storage</button>
+            </div>
+
+            <div class="prefs-content">
+                <!-- General -->
+                <section class="prefs-pane" role="tabpanel" id="prefsPaneGeneral" aria-labelledby="prefsTabGeneral" data-prefs-pane="general">
+                    <h2 class="prefs-pane__title">General</h2>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Preview</h3>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkStopPreviewInactive" checked />
+                            <span class="prefs-option__text">Stop preview when panel is not active
+                                <span class="prefs-hint">Playback stops when you click into another panel.</span>
+                            </span>
+                        </label>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkDynamicWaveformVolume" checked />
+                            <span class="prefs-option__text">Dynamic Audio Waveforms
+                                <span class="prefs-hint">Waveform height follows the preview volume slider.</span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Library</h3>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkShowFolderHeaders" checked />
+                            <span class="prefs-option__text">Show folder headers in the asset grid</span>
+                        </label>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkFavoritesOnTop" checked />
+                            <span class="prefs-option__text">Show favorited assets on top</span>
+                        </label>
+                        <div class="prefs-line">
+                            <div class="prefs-line__text">Hidden Asset Pack items <span class="prefs-value" id="hiddenAssetPackCount"></span>
+                                <span class="prefs-hint">Brings back any Asset Pack folders or items you've hidden.</span>
+                            </div>
+                            <button class="button button-secondary" id="btnResetToDefault" type="button">Restore...</button>
+                        </div>
+                    </div>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Edit tab</h3>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkAutoSwitchTabs" checked />
+                            <span class="prefs-option__text">Switch to Edit tab automatically
+                                <span class="prefs-hint">Opens when you select an editable <span data-host-only="PPRO">clip</span><span data-host-only="AEFT">layer</span>.</span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Updates</h3>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkCheckUpdates" checked />
+                            <span class="prefs-option__text">Check for updates on startup
+                                <span class="prefs-hint">Notifies you at the top of the panel when a new Studio Composer update is pushed to GitHub.</span>
+                            </span>
+                        </label>
+                        <div class="prefs-line">
+                            <div class="prefs-line__text">Studio Composer <span class="prefs-value" id="updateVersionValue"></span>
+                                <span class="prefs-hint" id="updateStatusHint">Not checked yet.</span>
+                            </div>
+                            <button class="button button-secondary" id="btnCheckUpdatesNow" type="button">Check now</button>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Adding media -->
+                <section class="prefs-pane hidden" role="tabpanel" id="prefsPaneAdding" aria-labelledby="prefsTabAdding" data-prefs-pane="adding">
+                    <h2 class="prefs-pane__title">Adding media</h2>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Audio</h3>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkApplyVolumeOnAdd" checked />
+                            <span class="prefs-option__text">Apply preview volume slider to added audio
+                                <span class="prefs-hint">When off, sounds are added at their original volume.</span>
+                            </span>
+                        </label>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkAddFromMarker" checked />
+                            <span class="prefs-option__text">Add audio to playhead from marker
+                                <span class="prefs-hint">The sound's marker lands on the playhead instead of its start.</span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Footage</h3>
+                        <div class="prefs-field">
+                            <span class="prefs-field__label" id="lblFootageMode">When you add footage from your library:</span>
+                            <div role="radiogroup" aria-labelledby="lblFootageMode">
+                                <label class="prefs-option"><input type="radio" class="prefs-radio" name="footageSaveMode" value="link_original" id="radioFootageLink" checked data-hint="Uses the file where it is now. Moving or deleting it takes the footage offline." /><span class="prefs-option__text">Link original</span></label>
+                                <label class="prefs-option"><input type="radio" class="prefs-radio" name="footageSaveMode" value="copy_to_project" id="radioFootageCopy" data-hint="Copies footage to Studio Composer Footage, next to your project file. Sounds always link to the original." /><span class="prefs-option__text">Copy to project</span></label>
+                            </div>
+                            <span class="prefs-hint" data-hint-for="footageSaveMode"></span>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Paster -->
+                <section class="prefs-pane hidden" role="tabpanel" id="prefsPanePaster" aria-labelledby="prefsTabPaster" data-prefs-pane="paster">
+                    <h2 class="prefs-pane__title">Paster</h2>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">General</h3>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkPasterEnabled" checked />
+                            <span class="prefs-option__text">Enable Paster
+                                <span class="prefs-hint">Shows Copy Frame and Paste Image buttons in the Browse footer.</span>
+                            </span>
+                        </label>
+                        <label class="prefs-option" id="pasterToastOptionRow">
+                            <input type="checkbox" class="prefs-check" id="chkPasterShowToasts" checked />
+                            <span class="prefs-option__text">Show notification on copy and paste
+                                <span class="prefs-hint">Errors are always shown.</span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="prefs-paster-options" id="pasterOptionsWrap">
+                        <div class="prefs-section">
+                            <h3 class="prefs-section__title">Copy frame</h3>
+                            <label class="prefs-option" data-host-only="PPRO">
+                                <input type="checkbox" class="prefs-check" id="chkPasterUseEpr" />
+                                <span class="prefs-option__text">Use Media Encoder preset (EPR) for Copy Frame
+                                    <span class="prefs-hint">Slower than direct export, but helps if colors or scaling look wrong.</span>
+                                </span>
+                            </label>
+                            <label class="prefs-option" data-host-only="AEFT">
+                                <input type="checkbox" class="prefs-check" id="chkPasterCopySelectedLayers" />
+                                <span class="prefs-option__text">Copy selected layers only
+                                    <span class="prefs-hint">Temporarily hides unselected layers while copying the frame.</span>
+                                </span>
+                            </label>
+                        </div>
+
+                        <div class="prefs-section">
+                            <h3 class="prefs-section__title">Save location</h3>
+                            <div class="prefs-field">
+                                <span class="prefs-field__label" id="lblPasteLocation">Save pasted images (image_001.png, ...) to:</span>
+                                <div role="radiogroup" aria-labelledby="lblPasteLocation">
+                                    <label class="prefs-option"><input type="radio" class="prefs-radio" name="pastedImageLocation" value="project_folder" id="radioPasteProject" checked data-hint="Saved in Studio Composer Footage\Pasted Images, next to your project file. Unsaved projects use your Downloads folder." /><span class="prefs-option__text">Project folder</span></label>
+                                    <label class="prefs-option"><input type="radio" class="prefs-radio" name="pastedImageLocation" value="custom_folder" id="radioPasteCustom" data-hint="Every project saves pasted images to this folder." /><span class="prefs-option__text">Custom folder</span></label>
+                                </div>
+                                <div class="prefs-path" id="pasteCustomPathRow">
+                                    <input type="text" id="pasteCustomPathDisplay" class="text-input" readonly placeholder="No folder selected" aria-label="Custom folder for pasted images" />
+                                    <button class="button button-secondary" id="btnChoosePasteFolder" type="button">Browse...</button>
+                                </div>
+                                <span class="prefs-hint" data-hint-for="pastedImageLocation"></span>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Watcher -->
+                <section class="prefs-pane hidden" role="tabpanel" id="prefsPaneWatch" aria-labelledby="prefsTabWatch" data-prefs-pane="watch">
+                    <h2 class="prefs-pane__title">Watcher</h2>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Watching</h3>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkWatchBrowseFolders" checked />
+                            <span class="prefs-option__text">Watch Browse library folders
+                                <span class="prefs-hint">New, renamed and removed files update in Browse automatically. Your project is never changed.</span>
+                            </span>
+                        </label>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkAutoWatchNewFolders" checked />
+                            <span class="prefs-option__text">Auto-watch newly added folders</span>
+                        </label>
+                        <label class="prefs-option">
+                            <input type="checkbox" class="prefs-check" id="chkWatchShowToasts" checked />
+                            <span class="prefs-option__text">Show notification when new files are added
+                                <span class="prefs-hint">Also shown when an offline folder reconnects.</span>
+                            </span>
+                        </label>
+                    </div>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Folders</h3>
+                        <span class="prefs-hint">Folders you don't watch update when you reopen the panel.</span>
+                        <div class="prefs-table" id="watchBrowseFoldersList"></div>
+                    </div>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Ignored files</h3>
+                        <div class="prefs-field">
+                            <label class="prefs-field__label" for="watchIgnorePatternsInput">Skip anything matching:</label>
+                            <textarea id="watchIgnorePatternsInput" class="text-input prefs-textarea" rows="3" spellcheck="false" autocomplete="off"></textarea>
+                            <div class="prefs-line">
+                                <span class="prefs-line__text prefs-hint">Names, extensions, wildcards or /regex/, separated by commas.</span>
+                                <button class="button button-secondary" id="btnWatchIgnoreReset" type="button">Reset to default</button>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Storage -->
+                <section class="prefs-pane hidden" role="tabpanel" id="prefsPaneStorage" aria-labelledby="prefsTabStorage" data-prefs-pane="storage">
+                    <h2 class="prefs-pane__title">Storage</h2>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Disk usage</h3>
+                        <span class="prefs-hint">Shared by Premiere Pro and After Effects.</span>
+                        <div class="prefs-table">
+                            <div class="prefs-table__row prefs-usage-row">
+                                <div class="prefs-table__main">Waveforms and thumbnails
+                                    <span class="prefs-hint">Safe to clear. They're recreated as you browse.</span>
+                                </div>
+                                <span class="prefs-value" id="previewCacheInfo"></span>
+                                <button class="button button-secondary" id="btnClearWaveformCache" type="button">Rebuild</button>
+                                <button class="prefs-icon-btn" id="btnRevealPreviewCache" type="button" title="Reveal in Explorer" aria-label="Reveal waveforms and thumbnails in Explorer"><span class="icon" data-prefs-icon="folder"></span></button>
+                            </div>
+                            <div class="prefs-table__row prefs-usage-row">
+                                <div class="prefs-table__main">Rendered audio
+                                    <span class="prefs-hint">Only tracked renders are listed. Deleting them takes linked clips offline.</span>
+                                </div>
+                                <span class="prefs-value" id="renderedAudioInfo"></span>
+                                <button class="button button-secondary" id="btnCleanRenderedAudio" type="button">Delete...</button>
+                                <button class="prefs-icon-btn" id="btnRevealRenderedAudio" type="button" title="Reveal in Explorer" aria-label="Reveal rendered audio in Explorer"><span class="icon" data-prefs-icon="folder"></span></button>
+                            </div>
+                            <div class="prefs-table__row prefs-usage-row">
+                                <div class="prefs-table__main">Resized MOGRTs
+                                    <span class="prefs-hint">Asset Pack templates fitted to your sequence size in Premiere Pro. Recreated when needed.</span>
+                                </div>
+                                <span class="prefs-value" id="patchedMogrtInfo"></span>
+                                <button class="button button-secondary" id="btnClearPatchedMogrts" type="button">Clear</button>
+                                <button class="prefs-icon-btn" id="btnRevealPatchedMogrts" type="button" title="Reveal in Explorer" aria-label="Reveal resized MOGRTs in Explorer"><span class="icon" data-prefs-icon="folder"></span></button>
+                            </div>
+                            <div class="prefs-table__row prefs-usage-row">
+                                <div class="prefs-table__main">After Effects templates
+                                    <span class="prefs-hint">Your After Effects projects may use these files, so they can't be cleared here.</span>
+                                </div>
+                                <span class="prefs-value" id="aeExtractedInfo"></span>
+                                <button class="prefs-icon-btn" id="btnRevealAeExtracted" type="button" title="Reveal in Explorer" aria-label="Reveal After Effects templates in Explorer"><span class="icon" data-prefs-icon="folder"></span></button>
+                            </div>
+                            <div class="prefs-table__row prefs-usage-row prefs-usage-row_total">
+                                <div class="prefs-table__main">Total</div>
+                                <span class="prefs-value" id="storageTotalInfo"></span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="prefs-section">
+                        <h3 class="prefs-section__title">Save locations</h3>
+                        <div class="prefs-field">
+                            <span class="prefs-field__label" id="lblPreviewLocation">Waveform previews:</span>
+                            <div role="radiogroup" aria-labelledby="lblPreviewLocation">
+                                <label class="prefs-option"><input type="radio" class="prefs-radio" name="previewSaveLocation" value="local_cache" id="radioPreviewLocalCache" checked data-hint="Saved on this computer. Nothing is written to your media folders." /><span class="prefs-option__text">Local cache</span></label>
+                                <label class="prefs-option"><input type="radio" class="prefs-radio" name="previewSaveLocation" value="media_folder" id="radioPreviewMediaFolder" data-hint="Saved in _Studio Composer Previews inside each library folder, so they move with the drive." /><span class="prefs-option__text">Next to media</span></label>
+                            </div>
+                            <span class="prefs-hint" data-hint-for="previewSaveLocation"></span>
+                        </div>
+                        <div class="prefs-field">
+                            <span class="prefs-field__label" id="lblRenderLocation">Rendered audio:</span>
+                            <div role="radiogroup" aria-labelledby="lblRenderLocation">
+                                <label class="prefs-option"><input type="radio" class="prefs-radio" name="renderedAudioLocation" value="local_cache" id="radioRenderLocal" checked data-hint="Saved on this computer. Choose another location if you move projects between machines." /><span class="prefs-option__text">Local cache</span></label>
+                                <label class="prefs-option"><input type="radio" class="prefs-radio" name="renderedAudioLocation" value="media_folder" id="radioRenderMedia" data-hint="Saved in _Studio Composer Previews\Rendered inside the sound's library folder." /><span class="prefs-option__text">Next to media</span></label>
+                                <label class="prefs-option"><input type="radio" class="prefs-radio" name="renderedAudioLocation" value="project_folder" id="radioRenderProject" data-hint="Saved in Studio Composer Rendered Audio, next to your project file. Unsaved projects use the local cache." /><span class="prefs-option__text">Project folder</span></label>
+                            </div>
+                            <span class="prefs-hint" data-hint-for="renderedAudioLocation"></span>
+                        </div>
+                    </div>
+                </section>
+            </div>
+        </div>
+
+        <!-- Processing Overlay (shown while adding an asset to timeline) -->
+        <div class="sc-adding-overlay hidden" id="addingOverlay" role="status" aria-live="polite" aria-busy="true">
+            <div class="sc-adding-card">
+                <span class="sc-adding-text" id="addingOverlayText">Adding...</span>
+                <span class="sc-adding-spinner" aria-hidden="true"></span>
+            </div>
+        </div>
+
+        <!-- Toast notification -->
+        <div class="status-toast hidden" id="statusToast"></div>
+
+        <!-- Context Menu Popover -->
+        <div class="popover-menu-container hidden" id="contextMenu">
+            <div class="popover-menu-content" id="contextMenuContent"></div>
+        </div>
+
+        <!-- Modal Dialog for Creating/Renaming Category -->
+        <div class="modal-backdrop hidden" id="categoryModal">
+            <div class="modal-box">
+                <div class="modal-title" id="categoryModalTitle">New Category</div>
+                <input type="text" id="categoryModalInput" class="text-input" placeholder="Category name (e.g. Sounds, Transitions, My Library)" style="width: 100%; margin: 12px 0;" />
+                <div class="modal-actions">
+                    <button class="button button-secondary" id="btnCancelCategoryModal" type="button">Cancel</button>
+                    <button class="button" id="btnConfirmCategoryModal" type="button">Save</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- First-Time Preview Storage Modal (Original Studio Composer Design) -->
+        <div class="modal-backdrop hidden" id="previewStorageModal" role="dialog" aria-modal="true" aria-labelledby="previewStorageTitle">
+            <div class="sc-storage-modal">
+                <div class="sc-storage-modal__head">
+                    <div class="sc-storage-modal__title" id="previewStorageTitle">Preview Storage</div>
+                    <p class="sc-storage-modal__sub">Choose where Studio Composer saves generated thumbnails and audio waveforms.</p>
+                </div>
+                <div class="sc-storage-modal__choices" role="radiogroup" aria-label="Preview storage location">
+                    <button type="button" class="sc-storage-option sc-storage-option_selected" data-storage-choice="local_cache" role="radio" aria-checked="true">
+                        <span class="sc-storage-option__icon" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><rect x="2.5" y="3" width="13" height="4.2" rx="1.2" stroke="currentColor" stroke-width="1.35"/><rect x="2.5" y="10.8" width="13" height="4.2" rx="1.2" stroke="currentColor" stroke-width="1.35"/><circle cx="5.2" cy="5.1" r="0.9" fill="currentColor"/><circle cx="5.2" cy="12.9" r="0.9" fill="currentColor"/></svg>
+                        </span>
+                        <span class="sc-storage-option__body">
+                            <span class="sc-storage-option__label">App Cache</span>
+                            <span class="sc-storage-option__desc">Stored in Studio Composer's local cache. Keeps your media folders untouched.</span>
+                        </span>
+                        <span class="sc-storage-option__check" aria-hidden="true">
+                            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.8 7.3L5.6 10.1L11.2 4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </span>
+                    </button>
+                    <button type="button" class="sc-storage-option" data-storage-choice="media_folder" role="radio" aria-checked="false">
+                        <span class="sc-storage-option__icon" aria-hidden="true">
+                            <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M2.5 5.2C2.5 4.37 3.17 3.7 4 3.7H7.1L8.5 5.3H14C14.83 5.3 15.5 5.97 15.5 6.8V13.3C15.5 14.13 14.83 14.8 14 14.8H4C3.17 14.8 2.5 14.13 2.5 13.3V5.2Z" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"/><path d="M6.2 10.5H11.8" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"/></svg>
+                        </span>
+                        <span class="sc-storage-option__body">
+                            <span class="sc-storage-option__label">Next to Media</span>
+                            <span class="sc-storage-option__desc">Saved inside each folder's _Studio Composer Previews subfolder for portability.</span>
+                        </span>
+                        <span class="sc-storage-option__check" aria-hidden="true">
+                            <svg width="14" height="14" viewBox="0 0 14 14" fill="none"><path d="M2.8 7.3L5.6 10.1L11.2 4.1" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                        </span>
+                    </button>
+                </div>
+                <div class="sc-storage-modal__footer">
+                    <span class="sc-storage-modal__hint">Change later in Preferences</span>
+                    <div class="modal-actions">
+                        <button class="button button-secondary" id="btnCancelPreviewStorageModal" type="button">Cancel</button>
+                        <button class="button" id="btnConfirmPreviewStorageModal" type="button">Continue</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Timeline Saver Name Modal -->
+        <div class="modal-backdrop hidden" id="timelineSaveModal" role="dialog" aria-modal="true" aria-labelledby="timelineSaveTitle">
+            <div class="sc-save-modal">
+                <div class="sc-save-modal__head">
+                    <span class="sc-save-modal__icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 18 18" fill="none"><path d="M3.2 4.5C3.2 3.67 3.87 3 4.7 3H11.6L14.8 6.2V13.5C14.8 14.33 14.13 15 13.3 15H4.7C3.87 15 3.2 14.33 3.2 13.5V4.5Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M6 3V6.8H11.5V3" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><rect x="5.8" y="10.2" width="6.4" height="4.8" rx="0.6" stroke="currentColor" stroke-width="1.3"/></svg>
+                    </span>
+                    <div class="sc-save-modal__titles">
+                        <div class="sc-save-modal__title" id="timelineSaveTitle">Save Timeline Asset</div>
+                        <p class="sc-save-modal__sub" id="timelineSaveSubtitle">Name this element before adding it to your library.</p>
+                    </div>
+                </div>
+                <div class="sc-save-modal__field">
+                    <label class="sc-save-modal__label" for="timelineSaveNameInput">Asset Name</label>
+                    <input type="text" id="timelineSaveNameInput" class="sc-save-modal__input" placeholder="e.g. Lower Third, Intro Zoom" autocomplete="off" spellcheck="false" maxlength="72" />
+                </div>
+                <div class="sc-save-modal__footer">
+                    <span class="sc-save-modal__hint">Enter to save &middot; Esc to cancel</span>
+                    <div class="modal-actions">
+                        <button class="button button-secondary" id="btnCancelTimelineSaveModal" type="button">Cancel</button>
+                        <button class="button" id="btnConfirmTimelineSaveModal" type="button">Save</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Reusable Destructive Action Confirmation Modal -->
+        <div class="modal-backdrop hidden" id="scConfirmModal" role="dialog" aria-modal="true" aria-labelledby="scConfirmTitle">
+            <div class="sc-save-modal">
+                <div class="sc-save-modal__head">
+                    <span class="sc-save-modal__icon sc-confirm-modal__icon" aria-hidden="true">
+                        <svg width="16" height="16" viewBox="0 0 18 18" fill="none"><path d="M9 2.6L15.8 14.6C16.18 15.27 15.7 16.1 14.93 16.1H3.07C2.3 16.1 1.82 15.27 2.2 14.6L9 2.6Z" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M9 7V10.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><circle cx="9" cy="13.2" r="0.9" fill="currentColor"/></svg>
+                    </span>
+                    <div class="sc-save-modal__titles">
+                        <div class="sc-save-modal__title" id="scConfirmTitle">Confirm Action</div>
+                        <p class="sc-save-modal__sub sc-confirm-modal__message" id="scConfirmMessage"></p>
+                    </div>
+                </div>
+                <div class="sc-save-modal__footer">
+                    <span class="sc-save-modal__hint">Esc to cancel</span>
+                    <div class="modal-actions">
+                        <button class="button button-secondary" id="btnCancelConfirmModal" type="button">Cancel</button>
+                        <button class="button button-danger" id="btnConfirmActionModal" type="button">Delete Permanently</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="./cepBridge.js"></script>
+    <script src="./hostContext.js"></script>
+    <script src="./stringSanitizer.js"></script>
+    <script src="./assetStorageManager.js"></script>
+    <script src="./categoryTreeState.js"></script>
+    <script src="./configSync.js"></script>
+    <script src="./colorPicker.js"></script>
+    <script src="./clipboardImage.js"></script>
+    <script src="./previewPlayer.js"></script>
+    <script src="./aepTools.js"></script>
+    <script src="./xmpMarker.js"></script>
+    <script src="./timelineSaver.js"></script>
+    <script src="./watcher.js"></script>
+    <script src="./updateChecker.js"></script>
+    <script src="./core/environment.js"></script>
+    <script src="./core/fileIO.js"></script>
+    <script src="./ui/icons.js"></script>
+    <script src="./core/eventBus.js"></script>
+    <script src="./core/state.js"></script>
+    <script src="./ui/dom.js"></script>
+    <script src="./ui/elements.js"></script>
+    <script src="./timeline/hostOperations.js"></script>
+    <script src="./timeline/templates.js"></script>
+    <script src="./timeline/premiereCommands.js"></script>
+    <script src="./library/catalog.js"></script>
+    <script src="./core/configStore.js"></script>
+    <script src="./library/cacheManager.js"></script>
+    <script src="./audio/waveform.js"></script>
+    <script src="./audio/audioRenderer.js"></script>
+    <script src="./audio/audioEngine.js"></script>
+    <script src="./audio/markers.js"></script>
+    <script src="./preview/thumbnails.js"></script>
+    <script src="./preview/video.js"></script>
+    <script src="./preview/focus.js"></script>
+    <script src="./ui/dialogs.js"></script>
+    <script src="./library/storage.js"></script>
+    <script src="./ui/gridRenderer.js"></script>
+    <script src="./ui/treeRenderer.js"></script>
+    <script src="./library/filters.js"></script>
+    <script src="./library/assetPack.js"></script>
+    <script src="./library/libraryScanner.js"></script>
+    <script src="./library/reparent.js"></script>
+    <script src="./library/categoryManager.js"></script>
+    <script src="./library/removal.js"></script>
+    <script src="./library/rename.js"></script>
+    <script src="./edit/propertyQueue.js"></script>
+    <script src="./edit/inspector.js"></script>
+    <script src="./edit/editor.js"></script>
+    <script src="./ui/settings.js"></script>
+    <script src="./timeline/clipboard.js"></script>
+    <script src="./timeline/dragDrop.js"></script>
+    <script src="./ui/selection.js"></script>
+    <script src="./timeline/placement.js"></script>
+    <script src="./library/folderWatch.js"></script>
+    <script src="./core/updates.js"></script>
+    <script src="./ui/contextMenu.js"></script>
+    <script src="./ui/assetCards.js"></script>
+    <script src="./ui/navigation.js"></script>
+    <script src="./ui/treeSelection.js"></script>
+    <script src="./ui/treeDrop.js"></script>
+    <script src="./audio/controls.js"></script>
+    <script src="./audio/waveformGestures.js"></script>
+    <script src="./timeline/selectionActions.js"></script>
+    <script src="./timeline/dropTarget.js"></script>
+    <script src="./ui/preferences.js"></script>
+    <script src="./ui/dialogControls.js"></script>
+    <script src="./ui/shortcuts.js"></script>
+    <script src="./app.js"></script>
+</body>
+</html>

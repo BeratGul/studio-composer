@@ -1,0 +1,6 @@
+{
+  "extensionUrl": "https://example.com/downloads/StudioComposer.zip",
+  "extensionSha256": "REPLACE_WITH_64_HEX_DIGITS_FOR_EXTENSION_ZIP",
+  "assetPackUrl": "https://example.com/downloads/StudioComposer_AssetPack.zip",
+  "assetPackSha256": "REPLACE_WITH_64_HEX_DIGITS_FOR_ASSET_PACK_ZIP"
+}
