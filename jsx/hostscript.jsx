@@ -1215,14 +1215,16 @@ function scPlaceStandaloneMogrt(mogrtPath, metaJson, withAudioFlag, isFontFlag) 
             : 1.0;
         var needVol = (volRatio < 0.999) && withAud && !Boolean(isFontFlag);
 
-        var playPos = typeof meta.targetInsertSec === "number" && isFinite(meta.targetInsertSec)
+        var hasDropStart = typeof meta.targetInsertSec === "number" && isFinite(meta.targetInsertSec);
+        var playPos = hasDropStart
             ? H.timeUtils.createTimeValue(Math.max(0, meta.targetInsertSec))
             : seq.getPlayerPosition();
         var cutTimeVal = (meta.transitionInfo && meta.transitionInfo.cutTime)
             ? scMogrtTimeToSeqTime(seq, H, H.timeUtils.timeFromFraction(meta.transitionInfo.cutTime))
             : null;
         var insertTime = playPos;
-        if (cutTimeVal != null) {
+        // A drop specifies the leading edge. Only playhead placement aligns the cut.
+        if (!hasDropStart && cutTimeVal != null) {
             insertTime = (playPos.seconds >= cutTimeVal.seconds)
                 ? H.timeUtils.subtractTimeValues(playPos, cutTimeVal)
                 : H.timeUtils.createTimeValue(0);
@@ -1587,7 +1589,7 @@ function scSeqStandaloneStep1(prprojPath, metaJson, withAudioFlag) {
         var insertTime = hasTargetSec
             ? H.timeUtils.createTimeValue(Math.max(0, Number(meta.targetInsertSec)))
             : seq.getPlayerPosition();
-        if (splitPoints.length > 0 && Number(splitPoints[0]) > 0) {
+        if ((!hasTargetSec || meta.isTimelineElement) && splitPoints.length > 0 && Number(splitPoints[0]) > 0) {
             var shiftedSec = Math.max(0, insertTime.seconds - Number(splitPoints[0]));
             insertTime = H.timeUtils.createTimeValue(shiftedSec);
         }

@@ -254,6 +254,43 @@
         ]);
     }
 
+    // A still inherits Premiere's default still duration. A silent, uncompressed
+    // AVI supplies the exact frame count without a codec or external encoder.
+    function buildTimedVideo(duration, fps, sequence) {
+        const ntsc = Math.round(fps * 1.001) / 1.001;
+        const scale = Math.abs(fps - ntsc) < 0.0001 ? 1001 : 10000;
+        const rate = Math.round(fps * scale);
+        const frames = Math.max(1, sequence ? Math.round(duration * rate / scale)
+            : Math.floor(duration * rate / scale + 1e-6));
+        if (!Number.isFinite(frames) || frames > 30000 || rate <= 0) throw new Error("Invalid proxy timing");
+        const size = 16, bytes = size * size * 3;
+        function words(...values) {
+            const b = Buffer.alloc(values.length * 4);
+            values.forEach((v, i) => b.writeUInt32LE(v, i * 4));
+            return b;
+        }
+        function chunk(id, ...parts) {
+            const length = parts.reduce((n, p) => n + p.length, 0);
+            return Buffer.concat([Buffer.from(id), words(length), ...parts]);
+        }
+        const main = chunk("avih", words(Math.round(1e6 * scale / rate), Math.ceil(bytes * fps),
+            0, 0x10, frames, 0, 1, bytes, size, size, 0, 0, 0, 0));
+        const stream = chunk("strh", Buffer.from("vidsDIB "), words(0, 0, 0, scale, rate,
+            0, frames, bytes, 0xffffffff, 0, 0, size * 65537));
+        const format = chunk("strf", words(40, size, size, (24 << 16) | 1, 0, bytes, 0, 0, 0, 0));
+        const header = chunk("LIST", Buffer.from("hdrl"), main, chunk("LIST", Buffer.from("strl"), stream, format));
+        const frame = chunk("00db", Buffer.alloc(bytes));
+        const data = Buffer.alloc(frames * frame.length, frame);
+        const index = Buffer.alloc(frames * 16);
+        for (let i = 0; i < frames; i++) {
+            index.write("00db", i * 16);
+            index.writeUInt32LE(0x10, i * 16 + 4);
+            index.writeUInt32LE(4 + i * frame.length, i * 16 + 8);
+            index.writeUInt32LE(bytes, i * 16 + 12);
+        }
+        return chunk("RIFF", Buffer.from("AVI "), header, chunk("LIST", Buffer.from("movi"), data), chunk("idx1", index));
+    }
+
     function buildSilentWavBuffer(durationSec) {
         const dur = Math.max(0.5, Math.min(60, Number(durationSec) || 2.0));
         const sampleRate = 8000;
@@ -276,6 +313,27 @@
         return Buffer.concat([header, pcm]);
     }
 
+    let lastSweep = 0;
+    function videoProxyDirectory(root) {
+        const dir = path.join(root, "StudioComposer-Drop");
+        fs.mkdirSync(dir, { recursive: true });
+        if (fs.lstatSync(dir).isSymbolicLink()) throw new Error("Unexpected proxy directory");
+        // Premiere can keep files locked until the project closes.
+        const now = Date.now();
+        if (now - lastSweep > 3600000) {
+            lastSweep = now;
+            for (const name of fs.readdirSync(dir)) {
+                if (!/^_sc_drop_proxy_\d{13}_\d{1,5}\.avi$/.test(name)) continue;
+                const file = path.join(dir, name);
+                try {
+                    const stat = fs.lstatSync(file);
+                    if (stat.isFile() && now - stat.mtimeMs > 86400000) cleanupDropProxyFile(file, dir);
+                } catch (_) { /* A concurrent panel may have removed it. */ }
+            }
+        }
+        return dir;
+    }
+
     function createDropProxyFile(tempDir, opts) {
         if (!fs || !path) throw new Error("Node fs/path unavailable");
         const dir = path.resolve(String(tempDir));
@@ -286,6 +344,11 @@
             const proxyPath = path.join(dir, stem + ".wav");
             fs.writeFileSync(proxyPath, buildSilentWavBuffer(opts && opts.durationSec));
             return { proxyPath, proxyBaseName: stem, mediaType: "Audio" };
+        }
+        if (opts?.fps > 0 && opts.durationSec > 0) {
+            const proxyPath = path.join(videoProxyDirectory(dir), stem + ".avi");
+            fs.writeFileSync(proxyPath, buildTimedVideo(opts.durationSec, opts.fps, opts.sequence));
+            return { proxyPath, proxyBaseName: stem, mediaType: "Video" };
         }
         const proxyPath = path.join(dir, stem + ".png");
         fs.writeFileSync(proxyPath, buildMinimalBlackPngBuffer());

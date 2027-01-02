@@ -99,8 +99,8 @@ function packFixture(t, hostEval) {
     fs.writeFileSync(preview, "preview");
     const items = {
         title: { type: 401, file: "title.mogrt" },
-        alt: { type: 401, file: "alt.mogrt" },
-        seq: { type: 402, file: "cut.prproj" },
+        alt: { type: 401, file: "alt.mogrt", mogrtInfo:{duration:1.06666666666667} },
+        seq: { type: 402, file: "cut.prproj", sequenceMeta:{duration:1.83516666666667} },
         font: { type: 403, atlas: "font.atlas.mogrt", fontMeta: {} },
         bad: { type: 401, file: "sample.webm" },
         missing: { type: 401, file: "absent.mogrt" }
@@ -116,6 +116,32 @@ function packFixture(t, hostEval) {
     context.SCAepTools = require("../client/aepTools");
     return { ...env, item, root };
 }
+
+test("Asset Pack video proxies match sequence, MOGRT and text timing at 23.976 fps", t => {
+    const {panel, context, item, state} = packFixture(t);
+    panel.environment.HOST_CTX = {isPremiere:true};
+    context.SCTimelineSaver = require("../client/timelineSaver");
+    state.sequenceFps = 23.976;
+    const manifest = panel.templates.loadStandaloneManifest();
+    manifest.items.font.fontMeta = {glyphMap:{A:{compId:1}},durBase:1,durSlope:0.5};
+    panel.dom.animatedFontTextInput.value = "A A";
+    for (const [id, expected] of [["seq",44],["alt",25],["font",47]]) {
+        const file = drag(panel, [item(id)]).native;
+        try {
+            assert.equal(path.extname(file), ".avi");
+            const data = fs.readFileSync(file);
+            assert.equal(data.toString("ascii", 8, 12), "AVI ");
+            const stream = data.indexOf("strh") + 8;
+            assert.equal(data.readUInt32LE(stream + 20), 1001);
+            assert.equal(data.readUInt32LE(stream + 24), 24000);
+            assert.equal(data.readUInt32LE(stream + 32), expected);
+            assert.equal(data.readUInt32LE(data.indexOf("idx1") + 4), expected * 16);
+        } finally {
+            panel.drag.clearPendingTimelineProxyDrag();
+        }
+        assert.equal(fs.existsSync(file), false);
+    }
+});
 
 test("Premiere replaces the temporary drop with the original variant on the dropped track", async t => {
     const {panel, context, item} = packFixture(t, async code => JSON.stringify({

@@ -309,10 +309,17 @@ window.SCPanelFactories.drag = function createDrag(panel) {
                 try {
                     const tlMeta = assetsList[0].timelineMeta || {};
                     const audioOnly = Boolean((Number(tlMeta.videoTracks) || 0) === 0 && (Number(tlMeta.audioTracks) || 0) > 0);
-                    const proxy = window.SCTimelineSaver.createDropProxyFile(os.tmpdir(), {
-                        audioOnly,
-                        durationSec: Number(tlMeta.duration) || 5.0
-                    });
+                    const options = { audioOnly, durationSec: Number(tlMeta.duration) || 5.0 };
+                    if (usePackProxy) {
+                        const entry = panel.templates.loadStandaloneManifest().items[assetsList[0].assetPackItemId];
+                        options.fps = state.sequenceFps || 30;
+                        options.sequence = Boolean(entry.sequenceMeta);
+                        options.durationSec = entry.atlas
+                            ? window.SCAepTools.animatedFontDuration(entry.fontMeta, dom.animatedFontTextInput?.value ?? state.animatedFontText)
+                            : Number((entry.sequenceMeta || entry.mogrtInfo)?.duration);
+                        if (!(options.durationSec > 0)) throw new Error("Missing Asset Pack duration");
+                    }
+                    const proxy = window.SCTimelineSaver.createDropProxyFile(os.tmpdir(), options);
                     pendingTimelineProxyDrag = Object.assign({ asset: { ...assetsList[0] } }, proxy);
                     e.dataTransfer.setData("com.adobe.cep.dnd.file.0", proxy.proxyPath);
                     resolvedPaths.push(proxy.proxyPath);

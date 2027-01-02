@@ -932,14 +932,7 @@
         }
     }
 
-    /**
-     * Generates a ready-to-import Animated Font .mogrt from an Atlas .mogrt + fontMeta for arbitrary custom text!
-     * Returns { file: outMogrtPath, mogrtInfo }.
-     */
-    function buildAnimatedFontMogrt(atlasMogrtPath, fontMeta, rawText, targetWidth, targetHeight, outMogrtPath) {
-        if (!fs) throw new Error("Node fs unavailable");
-        const w = Math.max(16, Math.min(30000, Math.round(Number(targetWidth) || 1920)));
-        const h = Math.max(16, Math.min(30000, Math.round(Number(targetHeight) || 1080)));
+    function animatedFontLayout(fontMeta, rawText) {
         const inputText = String(rawText || "Text").replace(/[\r\n]+/g, " ");
 
         const glyphMap = (fontMeta && fontMeta.glyphMap) || {};
@@ -984,6 +977,27 @@
             tokens.push({ displayChar: firstKey, compId: glyphMap[firstKey].compId, offsetX: 0, offsetY: 0 });
         }
 
+        const fps = Number(fontMeta?.fps) || 15;
+        const charCount = tokens.length;
+        const perInFrames = Number(fontMeta?.dIfPerChar ?? fontMeta?.dIf ?? 25);
+        const perOutFrames = Number(fontMeta?.dOfPerChar ?? fontMeta?.dOf ?? 26);
+        const outDIf = Math.round(perInFrames * charCount);
+        const outDOf = Math.round(perOutFrames * charCount);
+        const durBase = (fontMeta && typeof fontMeta.durBase === "number") ? fontMeta.durBase : 2.0;
+        const durSlope = (fontMeta && typeof fontMeta.durSlope === "number") ? fontMeta.durSlope : ((perInFrames + perOutFrames) / (fps * 6));
+        const exactDur = durBase + durSlope * charCount;
+        return { inputText, glyphMap, tokens, fps, outDIf, outDOf, exactDur };
+    }
+
+    /**
+     * Generates a ready-to-import Animated Font .mogrt from an Atlas .mogrt + fontMeta for arbitrary custom text!
+     * Returns { file: outMogrtPath, mogrtInfo }.
+     */
+    function buildAnimatedFontMogrt(atlasMogrtPath, fontMeta, rawText, targetWidth, targetHeight, outMogrtPath) {
+        if (!fs) throw new Error("Node fs unavailable");
+        const w = Math.max(16, Math.min(30000, Math.round(Number(targetWidth) || 1920)));
+        const h = Math.max(16, Math.min(30000, Math.round(Number(targetHeight) || 1080)));
+        const { inputText, glyphMap, tokens, fps, outDIf, outDOf, exactDur } = animatedFontLayout(fontMeta, rawText);
         const mogrtEntries = readZipEntries(fs.readFileSync(atlasMogrtPath));
         const aegEntry = mogrtEntries.find((e) => /\.aegraphic$/i.test(e.name));
         const defEntry = mogrtEntries.find((e) => e.name === "definition.json");
@@ -1182,15 +1196,6 @@
         compItem.children = [...nonLayrBefore, ...flattenedFixed, ...clonedGlyphChunks, ...nonLayrAfter];
 
         // 5. Compute text-length-scaled Duration metadata matching Animation Composer linear formulas
-        const fps = Number(fontMeta?.fps) || 15;
-        const charCount = tokens.length;
-        const perInFrames = Number(fontMeta?.dIfPerChar ?? fontMeta?.dIf ?? 25);
-        const perOutFrames = Number(fontMeta?.dOfPerChar ?? fontMeta?.dOf ?? 26);
-        const outDIf = Math.round(perInFrames * charCount);
-        const outDOf = Math.round(perOutFrames * charCount);
-        const durBase = (fontMeta && typeof fontMeta.durBase === "number") ? fontMeta.durBase : 2.0;
-        const durSlope = (fontMeta && typeof fontMeta.durSlope === "number") ? fontMeta.durSlope : ((perInFrames + perOutFrames) / (fps * 6));
-        const exactDur = durBase + durSlope * charCount;
         const computedMeta = {
             defDur: exactDur,
             maxDur: 3600,
@@ -1499,6 +1504,7 @@
         stripTransitionWatermarksFromPrprojXml,
         prepareSequencePrproj,
         inspectFontAtlas,
+        animatedFontDuration: (meta, text) => animatedFontLayout(meta, text).exactDur,
         buildAnimatedFontMogrt,
         extractAepFromMogrt,
         readMogrtDurationSec

@@ -3149,10 +3149,11 @@ try {
             };
             const r1 = JSON.parse(vm56.scSeqStandaloneStep1(
                 "C:\\tmp\\seq56.prproj",
-                JSON.stringify({ name: "TestSeq", isTimelineElement, sequenceMeta: { duration: 2, videoTracks: 1, audioTracks: 0 } }),
+                JSON.stringify({ name: "TestSeq", isTimelineElement, targetInsertSec: 5, sequenceMeta: { duration: 2, videoTracks: 1, audioTracks: 0, splitPoints: isTimelineElement ? [] : [0.5005] } }),
                 false
             ));
             assert.equal(r1.ok, true, r1.message);
+            assert.equal(vm56.$._scSeqImportState.insertSec, 5, "Drop starts at the proxy edge even for split transitions");
             disabledAtStep1End.val = impClip.disabled;
             assert.equal(JSON.parse(vm56.scSeqStandaloneStep2()).ok, true);
             pastedClip = { nodeId: "pasted-56", disabled: impClip.disabled, start: mkTime(5), end: mkTime(7), isAdjustmentLayer: () => false };

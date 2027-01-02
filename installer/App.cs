@@ -13,8 +13,8 @@ using System.Windows.Threading;
 [assembly: AssemblyTitle("Studio Composer Manager")]
 [assembly: AssemblyProduct("Studio Composer")]
 [assembly: AssemblyDescription("Installs and manages Studio Composer for Premiere Pro and After Effects")]
-[assembly: AssemblyVersion("1.0.1.0")]
-[assembly: AssemblyFileVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
+[assembly: AssemblyFileVersion("1.0.2.0")]
 #if NET10_0_OR_GREATER
 [assembly: System.Runtime.Versioning.SupportedOSPlatform("windows")]
 #endif
