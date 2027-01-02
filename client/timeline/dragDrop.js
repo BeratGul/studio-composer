@@ -206,7 +206,15 @@ window.SCPanelFactories.drag = function createDrag(panel) {
             state.selectedAsset.normPath === asset.normPath && (state.audioPitch !== 0 || state.audioReverse);
     }
 
-    function resolveLocalDragFilePathSync(asset) {
+    function resolveLocalDragFilePathSync(asset, usePackProxy) {
+        if (asset?.isAssetPackItem && asset.type !== "audio") {
+            if (!hasNode) return "";
+            try {
+                return panel.templates.resolvePackDragSource(asset, usePackProxy);
+            } catch (_) {
+                return "";
+            }
+        }
         if (!asset || !asset.path) return "";
         if (!needsAudioRender(asset)) return hasNode ? path.normalize(asset.path) : asset.path;
         state.cachedModifiedAudioPath = null;
@@ -222,8 +230,24 @@ window.SCPanelFactories.drag = function createDrag(panel) {
         // CEP reads DataTransfer synchronously. Resolve the whole selection before
         // publishing anything, including for multi-file and tree drags.
         const paths = new Map();
+        // Premiere does not place native MOGRT file drops on the timeline.
+        // Capture the drop point with the same proxy used for saved timeline elements.
+        const usePackProxy = Boolean(panel.environment.HOST_CTX.isPremiere &&
+            assetsList.length === 1 && assetsList[0]?.isAssetPackItem && assetsList[0].type !== "audio" &&
+            window.SCTimelineSaver?.createDropProxyFile);
+        if (assetsList.some(item => item?.isAssetPackItem && item.type !== "audio")) {
+            // Discard Chromium's default image/URL payload, including on cancellation.
+            e.dataTransfer.clearData?.();
+        }
         for (const item of assetsList) {
-            const localPath = resolveLocalDragFilePathSync(item);
+            const localPath = resolveLocalDragFilePathSync(item, usePackProxy);
+            if (item?.isAssetPackItem && item.type !== "audio" && (!localPath || !fs.existsSync(localPath))) {
+                e.preventDefault();
+                resetOutboundDragState();
+                const needsText = item.type === "font" && !(dom.animatedFontTextInput?.value ?? state.animatedFontText ?? "").trim();
+                showToast(needsText ? "Write your text first" : "Could not prepare this Asset Pack item. Check the pack or try double-clicking.");
+                return;
+            }
             if (!localPath && needsAudioRender(item)) {
                 e.preventDefault();
                 resetOutboundDragState();
@@ -279,7 +303,7 @@ window.SCPanelFactories.drag = function createDrag(panel) {
         const isSingleTimelineElementDrag = Boolean(assetsList.length === 1 && assetsList[0] && assetsList[0].isTimelineElement);
         clearPendingTimelineProxyDrag();
         const resolvedPaths = [];
-        if (isSingleTimelineElementDrag) {
+        if (isSingleTimelineElementDrag || usePackProxy) {
             timelineElementDroppedInternally = false;
             if (hasNode && window.SCTimelineSaver && typeof window.SCTimelineSaver.createDropProxyFile === "function") {
                 try {
@@ -289,11 +313,17 @@ window.SCPanelFactories.drag = function createDrag(panel) {
                         audioOnly,
                         durationSec: Number(tlMeta.duration) || 5.0
                     });
-                    pendingTimelineProxyDrag = Object.assign({ asset: assetsList[0] }, proxy);
+                    pendingTimelineProxyDrag = Object.assign({ asset: { ...assetsList[0] } }, proxy);
                     e.dataTransfer.setData("com.adobe.cep.dnd.file.0", proxy.proxyPath);
                     resolvedPaths.push(proxy.proxyPath);
                     evalHostScript("scBeginTimelineDropProxyWatch()").catch(() => {});
-                } catch (err) {}
+                } catch (err) {
+                    clearPendingTimelineProxyDrag();
+                    e.preventDefault();
+                    resetOutboundDragState();
+                    showToast("Could not prepare the timeline drop.");
+                    return;
+                }
             }
         } else {
             timelineElementDroppedInternally = false;

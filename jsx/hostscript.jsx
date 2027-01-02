@@ -1215,7 +1215,9 @@ function scPlaceStandaloneMogrt(mogrtPath, metaJson, withAudioFlag, isFontFlag) 
             : 1.0;
         var needVol = (volRatio < 0.999) && withAud && !Boolean(isFontFlag);
 
-        var playPos = seq.getPlayerPosition();
+        var playPos = typeof meta.targetInsertSec === "number" && isFinite(meta.targetInsertSec)
+            ? H.timeUtils.createTimeValue(Math.max(0, meta.targetInsertSec))
+            : seq.getPlayerPosition();
         var cutTimeVal = (meta.transitionInfo && meta.transitionInfo.cutTime)
             ? scMogrtTimeToSeqTime(seq, H, H.timeUtils.timeFromFraction(meta.transitionInfo.cutTime))
             : null;
@@ -1235,6 +1237,10 @@ function scPlaceStandaloneMogrt(mogrtPath, metaJson, withAudioFlag, isFontFlag) 
         var vIdx = freeTracks[0];
         var aIdx = freeTracks[1];
         var safeVIdx = vIdx >= 0 ? vIdx : 0;
+        if (typeof meta.targetVideoTrack === "number" &&
+                scAreTrackRangeFree(seq.videoTracks, meta.targetVideoTrack, 1, insertTime.seconds, dur)) {
+            safeVIdx = meta.targetVideoTrack;
+        }
         var safeAIdx = aIdx >= 0 ? aIdx : 0;
 
         var insertedLocs = [];

@@ -16,7 +16,7 @@ window.SCPanelFactories.updates = function createUpdates(panel) {
         const checker = window.SCUpdateChecker;
         const local = checker && typeof checker.getLocalBuildInfo === "function"
             ? checker.getLocalBuildInfo(EXT_ROOT_DIR)
-            : { version: "1.0.0", commit: "" };
+            : { version: "1.0.1", commit: "" };
         if (dom.updateVersionValue) {
             dom.updateVersionValue.textContent = local.commit
                 ? `v${local.version} (${local.commit.slice(0, 7)})`

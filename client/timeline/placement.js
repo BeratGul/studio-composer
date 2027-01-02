@@ -119,6 +119,11 @@ window.SCPanelFactories.placement = function createPlacement(panel) {
                 }
                 setAddingOverlay(true, "Adding...");
                 await waitForNextPaint();
+                const dropTarget = {};
+                if (Number.isFinite(placementOpts?.targetInsertSec)) {
+                    dropTarget.targetInsertSec = placementOpts.targetInsertSec;
+                    dropTarget.targetVideoTrack = placementOpts.targetVideoTrack;
+                }
                 const needsSeqSize = HOST_CTX.isAfterEffects || itType !== 402;
                 let seqInfo = { ok: true, width: 1920, height: 1080 };
                 if (needsSeqSize) {
@@ -217,7 +222,7 @@ window.SCPanelFactories.placement = function createPlacement(panel) {
                         const fontOut = path.join(os.tmpdir(), `sc_font_${Date.now()}_${Math.floor(Math.random() * 100000)}.mogrt`);
                         tmpFiles.push(fontOut);
                         const built = window.SCAepTools.buildAnimatedFontMogrt(atlasPath, entry.fontMeta, customFontText, seqInfo.width, seqInfo.height, fontOut);
-                        const metaStr = JSON.stringify({ name: entry.name, mogrtInfo: built.mogrtInfo });
+                        const metaStr = JSON.stringify({ ...dropTarget, name: entry.name, mogrtInfo: built.mogrtInfo });
                         const resRaw = await evalHostScript(`scPlaceStandaloneMogrt("${escapeForExtendScript(fontOut)}", "${escapeForExtendScript(metaStr)}", true, true)`, 60000);
                         parsedFinal = safeParseHostJson(resRaw);
                         if (!parsedFinal || !parsedFinal.ok) {
@@ -231,7 +236,7 @@ window.SCPanelFactories.placement = function createPlacement(panel) {
                         const seqOut = path.join(os.tmpdir(), `sc_seq_${Date.now()}_${Math.floor(Math.random() * 100000)}.prproj`);
                         tmpFiles.push(seqOut);
                         window.SCAepTools.prepareSequencePrproj(srcSeqPath, ASSET_PACK_MEDIA_DIR, seqOut);
-                        const seqMetaStr = JSON.stringify({ name: entry.name, sequenceMeta: entry.sequenceMeta, volumeRatio: 1.0 });
+                        const seqMetaStr = JSON.stringify({ ...dropTarget, name: entry.name, sequenceMeta: entry.sequenceMeta, volumeRatio: 1.0 });
                         const r3 = await runStandaloneSequencePlacement(seqOut, seqMetaStr, withAud, "Sequence");
                         if (!r3) return;
                         parsedFinal = r3;
@@ -243,6 +248,7 @@ window.SCPanelFactories.placement = function createPlacement(panel) {
                             mogrtToImport = getOrBuildPatchedMogrt(srcMogrtPath, seqInfo.width, seqInfo.height, tmpFiles);
                         }
                         const mgtMetaStr = JSON.stringify({
+                            ...dropTarget,
                             name: entry.name,
                             mediaDir: ASSET_PACK_MEDIA_DIR,
                             mogrtInfo: entry.mogrtInfo,

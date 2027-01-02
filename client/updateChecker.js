@@ -63,7 +63,7 @@
     }
 
     function getLocalBuildInfo(extRoot) {
-        let version = "1.0.0";
+        let version = "1.0.1";
         let commit = "";
         let builtAt = "";
         if (fs && path && extRoot) {

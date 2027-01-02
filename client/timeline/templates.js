@@ -18,6 +18,54 @@ window.SCPanelFactories.templates = function createTemplates(panel) {
         return standaloneManifestCache;
     }
 
+    // Asset Pack cards use asset.path for playback. Only the manifest identifies
+    // the importable file, and CEP needs that path before dragstart returns.
+    function resolvePackDragSource(asset, validateOnly = false) {
+        const { ASSET_PACK_LIBRARY_DIR: library, ASSET_PACK_MEDIA_DIR: media,
+            LOCAL_PREVIEWS_DIR, AE_EXTRACTED_DIR, HOST_CTX } = panel.environment;
+        const entry = panel.templates.loadStandaloneManifest()?.items?.[asset.assetPackItemId];
+        if (!library || !entry) return "";
+        const font = Boolean(entry.atlas);
+        const relative = font ? entry.atlas : entry.file;
+        if (!relative || path.isAbsolute(relative)) return "";
+        const source = path.resolve(library, relative);
+        const rel = path.relative(library, source);
+        if (rel.startsWith("..") || path.isAbsolute(rel)) return "";
+        const ext = path.extname(source).toLowerCase();
+        if (ext !== (Number(entry.type) === 402 ? ".prproj" : ".mogrt")) return "";
+        const stat = fs.statSync(source);
+        if (!stat.isFile() || !stat.size) return "";
+        if (!font && ext === ".mogrt" && !HOST_CTX.isAfterEffects) return source;
+
+        const text = font ? (panel.dom.animatedFontTextInput?.value ?? panel.model.state.animatedFontText ?? "") : "";
+        if (font && !text.trim()) return "";
+        if (validateOnly) return source;
+        const key = cryptoNode.createHash("sha256")
+            .update(JSON.stringify([source, stat.mtimeMs, stat.size, text])).digest("hex");
+        let file = source;
+        if (font || ext === ".prproj") {
+            // Publish complete files only. The drop target may open them after dragend.
+            const dir = path.join(LOCAL_PREVIEWS_DIR, "PackDrag");
+            file = path.join(dir, key + ext);
+            if (!fs.existsSync(file)) {
+                fs.mkdirSync(dir, { recursive: true });
+                const tmp = file + "." + cryptoNode.randomUUID() + ".tmp";
+                try {
+                    if (font) window.SCAepTools.buildAnimatedFontMogrt(source, entry.fontMeta, text, 1920, 1080, tmp);
+                    else window.SCAepTools.prepareSequencePrproj(source, media, tmp);
+                    fs.renameSync(tmp, file);
+                } finally {
+                    if (fs.existsSync(tmp)) fs.unlinkSync(tmp);
+                }
+            }
+        }
+        if (HOST_CTX.isAfterEffects && ext === ".mogrt") {
+            const result = window.SCAepTools.extractAepFromMogrt(file, path.join(AE_EXTRACTED_DIR, key));
+            return result?.aepPath || "";
+        }
+        return file;
+    }
+
     async function ensureGraphicParamsCachedForPaths(paths) {
         if (!hasNode || !window.SCAepTools || !Array.isArray(paths) || paths.length === 0) return false;
         let anyPushed = false;
@@ -114,7 +162,7 @@ window.SCPanelFactories.templates = function createTemplates(panel) {
     }
 
     return {
-        loadStandaloneManifest, ensureGraphicParamsCachedForPaths, isPreinstalledAssetsPath,
+        loadStandaloneManifest, resolvePackDragSource, ensureGraphicParamsCachedForPaths, isPreinstalledAssetsPath,
         getOrBuildPatchedMogrt, getUserMogrtDurationSec
     };
 };

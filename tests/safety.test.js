@@ -7,7 +7,7 @@ const assert = require("node:assert/strict");
 const { fixture } = require("./panelHarness");
 const updates = require("../client/updateChecker");
 
-function setup(t, confirm = async () => true, override = {}) {
+function setup(t, confirm = async () => true, override = {}, hostEval) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-render-test-"));
     t.after(() => fs.rmSync(dir, { recursive:true, force:true }));
     const messages = [];
@@ -17,7 +17,7 @@ function setup(t, confirm = async () => true, override = {}) {
     }, {
         dialogs: { openConfirmModal:confirm },
         playback: { stopAudioPreview() {}, ...override },
-        environment: { evalHostScript: async () => dir },
+        environment: { evalHostScript: hostEval || (async () => dir) },
         ui: { showToast: m => messages.push(m) }
     });
     Object.assign(context.document, { addEventListener() {}, removeEventListener() {}, body:{ appendChild() {} } });
@@ -33,7 +33,7 @@ function setup(t, confirm = async () => true, override = {}) {
             getChannelData: () => Float32Array.of(0.2,-1,0.4,1)
         });
     }
-    return { panel, state, asset, warm, messages };
+    return { panel, context, state, asset, warm, messages };
 }
 
 test("clean only removes recorded renders across all three storage locations", async t => {
@@ -89,6 +89,116 @@ function drag(panel, assets) {
     }, assets);
     return { cancelled, native:data.get("com.adobe.cep.dnd.file.0"), text:data.get("text/plain") };
 }
+
+function packFixture(t, hostEval) {
+    const env = setup(t, undefined, {}, hostEval);
+    const { panel, context } = env;
+    const root = panel.environment.ASSET_PACK_LIBRARY_DIR;
+    fs.mkdirSync(root, { recursive: true });
+    const preview = path.join(root, "sample.webm");
+    fs.writeFileSync(preview, "preview");
+    const items = {
+        title: { type: 401, file: "title.mogrt" },
+        alt: { type: 401, file: "alt.mogrt" },
+        seq: { type: 402, file: "cut.prproj" },
+        font: { type: 403, atlas: "font.atlas.mogrt", fontMeta: {} },
+        bad: { type: 401, file: "sample.webm" },
+        missing: { type: 401, file: "absent.mogrt" }
+    };
+    fs.writeFileSync(panel.environment.ASSET_PACK_MANIFEST_PATH, JSON.stringify({items}));
+    for (const name of ["title.mogrt", "alt.mogrt", "font.atlas.mogrt", "cut.prproj"]) {
+        fs.writeFileSync(path.join(root, name), name);
+    }
+    const item = assetPackItemId => ({
+        path: preview, previewPath: preview, normPath: "assetpack::" + assetPackItemId,
+        isAssetPackItem: true, assetPackItemId, type: assetPackItemId === "font" ? "font" : "prproj"
+    });
+    context.SCAepTools = require("../client/aepTools");
+    return { ...env, item, root };
+}
+
+test("Premiere replaces the temporary drop with the original variant on the dropped track", async t => {
+    const {panel, context, item} = packFixture(t, async code => JSON.stringify({
+        ok:true, found:code.startsWith("scConsumeTimelineDropProxy("),
+        dropStartSec:12.5, dropTrackIndex:2, dropMediaType:"Video"
+    }));
+    panel.environment.HOST_CTX = {isPremiere:true};
+    context.SCCepBridge = {escapeForExtendScript: String};
+    panel.environment.safeParseHostJson = JSON.parse;
+    const calls = [];
+    const cleaned = new Promise(resolve => {
+        context.SCTimelineSaver = {
+            createDropProxyFile: () => ({proxyPath:"marker.png", proxyBaseName:"marker"}),
+            isDragReleasedOutsidePanel: () => true,
+            cleanupDropProxyFile: resolve
+        };
+    });
+    panel.placement.placeAssetInHost = (asset, target) => calls.push([asset.assetPackItemId, {...target}]);
+    const card = item("alt");
+    assert.equal(drag(panel, [card]).native, "marker.png");
+    card.assetPackItemId = "title";
+    panel.drag.handleTimelineProxyDragEnd({});
+    assert.equal(await cleaned, "marker.png");
+    assert.deepEqual(calls, [["alt", {targetInsertSec:12.5, targetVideoTrack:2, targetAudioTrack:-1}]]);
+});
+
+test("grid and tree drag use manifest files, including the chosen variant, never WebM", t => {
+    const { panel, root, item } = packFixture(t);
+    const title = item("title");
+    const expected = path.join(root, "title.mogrt");
+    assert.equal(drag(panel, [title]).native, expected);
+    title.assetPackItemId = "alt";
+    const data = new Map();
+    panel.drag.startCepNativeFileDrag({dataTransfer:{setData:(k,v)=>data.set(k,v)}}, [title, item("title")]);
+    const alt = path.join(root, "alt.mogrt");
+    assert.equal(data.get("com.adobe.cep.dnd.file.0"), alt);
+    assert.equal(data.get("com.adobe.cep.dnd.file.1"), expected);
+    assert.equal(data.get("text/plain"), alt + "\n" + expected);
+    assert.equal(title.path, path.join(root, "sample.webm"));
+});
+
+test("unavailable pack sources cancel the entire drag, ordinary WebMs still work", t => {
+    const { panel, item } = packFixture(t);
+    for (const id of ["bad", "missing", "unknown"]) {
+        assert.deepEqual(drag(panel, [item("title"), item(id)]),
+            {cancelled:true, native:undefined, text:undefined});
+        assert.equal(panel.drag.hasOutboundDrag(), false);
+    }
+    const video = { ...item("title"), type:"video", isAssetPackItem:false };
+    assert.equal(drag(panel, [video]).native, video.path);
+});
+
+test("pack sequence drag prepares a project with media paths and leaves the source intact", t => {
+    const { panel, item, root } = packFixture(t);
+    const source = path.join(root, "cut.prproj");
+    fs.writeFileSync(source, "<Path>__SC_MEDIA_DIR__</Path>");
+    const result = drag(panel, [item("seq")]);
+    assert.equal(path.extname(result.native), ".prproj");
+    assert.notEqual(result.native, source);
+    assert.ok(require("node:zlib").gunzipSync(fs.readFileSync(result.native)).toString().includes(panel.environment.ASSET_PACK_MEDIA_DIR));
+    assert.equal(fs.readFileSync(source, "utf8"), "<Path>__SC_MEDIA_DIR__</Path>");
+});
+
+test("animated fonts use current text and AE drags use extracted projects", t => {
+    const { panel, context, item } = packFixture(t);
+    context.SCAepTools = {
+        buildAnimatedFontMogrt(src, meta, text, w, h, out) { fs.writeFileSync(out, text); },
+        extractAepFromMogrt(src, dir) {
+            fs.mkdirSync(dir, {recursive:true});
+            const aepPath = path.join(dir, "sample.aep");
+            fs.writeFileSync(aepPath, "AE");
+            return { aepPath };
+        }
+    };
+    panel.dom.animatedFontTextInput.value = "";
+    assert.equal(drag(panel, [item("font")]).cancelled, true);
+    for (const text of ["ABC", "XYZ"]) {
+        panel.dom.animatedFontTextInput.value = text;
+        assert.equal(fs.readFileSync(drag(panel, [item("font")]).native, "utf8"), text);
+    }
+    panel.environment.HOST_CTX = {isAfterEffects:true};
+    assert.equal(path.extname(drag(panel, [item("title")]).native), ".aep");
+});
 
 for (const [pitch, reverse] of [[12,false], [0,true], [12,true]]) {
     test("cold modified drag cancels before setting any file path, then succeeds " + [pitch,reverse], t => {
